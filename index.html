@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ApuraNF — Apuração Fiscal Item a Item de Notas em PDF</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <!-- PDF.js (UMD build compatível com GitHub Pages e execução estática) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- SheetJS (xlsx) para exportação de planilhas formatadas no navegador -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="8" y1="13" x2="16" y2="13"></line>
+            <line x1="8" y1="17" x2="13" y2="17"></line>
+          </svg>
+        </div>
+        <div>
+          <h1>ApuraNF <span class="badge-tag">Item a Item</span></h1>
+          <p class="subtitle">Apuração fiscal local de DANFE, NF-e e Cupons Fiscais em PDF</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="privacy-pill" title="Todo o processamento acontece na memória do seu navegador. Nenhum arquivo é enviado para servidores.">
+          <span class="dot-secure"></span>
+          100% Local (LGPD)
+        </div>
+        <button id="btnLoadExample" class="btn btn-secondary" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+          </svg>
+          Carregar Exemplo Prático (Nota Mista)
+        </button>
+        <button id="btnExportXlsx" class="btn btn-primary" type="button" disabled>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          Baixar Relatório de Apuração (.xlsx)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <!-- Toast de notificações -->
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+    <!-- Seção Superior: Upload + Painel de Regras -->
+    <section class="workspace-grid">
+      <!-- 1. Área de Upload (Drag & Drop) -->
+      <article class="card upload-card">
+        <div class="card-header">
+          <div>
+            <h2>1. Importar Notas Fiscais (PDF)</h2>
+            <p class="card-desc">Arraste dezenas ou centenas de DANFEs / NF-e simultaneamente</p>
+          </div>
+          <button id="btnClearFiles" class="btn btn-ghost btn-sm" type="button" disabled>
+            Limpar Notas
+          </button>
+        </div>
+
+        <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Área para arrastar ou selecionar arquivos PDF">
+          <input id="fileInput" type="file" accept=".pdf,application/pdf" multiple hidden />
+          <div class="drop-zone-icon" aria-hidden="true">
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+          </div>
+          <p class="drop-title">Arraste seus arquivos <strong>.PDF</strong> aqui</p>
+          <p class="drop-subtitle">ou <span class="link-like">clique para selecionar</span> (suporta 180+ PDFs por lote)</p>
+          <p class="drop-hint">Processamento 100% em memória via PDF.js — zero upload externo</p>
+        </div>
+
+        <!-- Barra de progresso -->
+        <div id="progressWrapper" class="progress-wrapper hidden" aria-live="polite">
+          <div class="progress-meta">
+            <span id="progressText">Lendo nota 0 de 0...</span>
+            <span id="progressPercent">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="progressFill" class="progress-fill" style="width: 0%"></div>
+          </div>
+          <p id="progressFilename" class="progress-filename"></p>
+        </div>
+      </article>
+
+      <!-- 2. Painel de Regras de Filtro por Item -->
+      <article class="card rules-card">
+        <div class="card-header">
+          <div>
+            <h2>2. Regras de Filtro por Item</h2>
+            <p class="card-desc">Salvas automaticamente no navegador e aplicadas linha a linha</p>
+          </div>
+          <button id="btnResetRules" class="btn btn-ghost btn-sm" type="button">
+            Limpar Regras
+          </button>
+        </div>
+
+        <form id="rulesForm" class="rules-form" autocomplete="off">
+          <div class="form-group">
+            <label for="ruleDescAllow">
+              Descrição / Nome do Item (Permitidos)
+              <span class="label-hint">Separados por vírgula</span>
+            </label>
+            <input
+              id="ruleDescAllow"
+              type="text"
+              placeholder="Ex: caneta, papel A4, toner"
+            />
+          </div>
+
+          <div class="form-group">
+            <label for="ruleCodeAllow">
+              Código Fiscal RFB — NCM e/ou CFOP (Permitidos)
+              <span class="label-hint">Código completo ou prefixo (ex: 9608 aprova 96081000)</span>
+            </label>
+            <input
+              id="ruleCodeAllow"
+              type="text"
+              placeholder="Ex: 96081000, 9608, 5102, 5405"
+            />
+          </div>
+
+          <div class="form-row">
+            <div class="form-group">
+              <label for="ruleCombineMode">Regra de Combinação</label>
+              <select id="ruleCombineMode">
+                <option value="OR">QUALQUER UMA das regras (OU)</option>
+                <option value="AND">AMBAS as regras (E)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="ruleBlocklist">
+                Lista de Bloqueio (Exceções)
+                <span class="label-hint">Descarta mesmo se aprovado acima</span>
+              </label>
+              <input
+                id="ruleBlocklist"
+                type="text"
+                placeholder="Ex: borracha, brinde, 5556"
+              />
+            </div>
+          </div>
+
+          <div id="rulesSummaryBanner" class="rules-status-bar">
+            Nenhum filtro ativo — todos os itens extraídos serão aprovados (ideal para conferência inicial).
+          </div>
+        </form>
+      </article>
+    </section>
+
+    <!-- Alertas de Validação e PDFs Escaneados -->
+    <section id="alertsContainer" class="alerts-stack hidden" aria-live="polite"></section>
+
+    <!-- 3. Cards de Resumo no Topo -->
+    <section class="kpi-grid" aria-label="Resumo financeiro da apuração">
+      <div class="kpi-card">
+        <span class="kpi-label">PDFs Processados</span>
+        <strong id="kpiPdfsCount" class="kpi-value">0</strong>
+        <span id="kpiPdfsSub" class="kpi-sub">Nenhum arquivo carregado</span>
+      </div>
+
+      <div class="kpi-card">
+        <span class="kpi-label">Itens Aprovados (Qtd.)</span>
+        <strong id="kpiApprovedCount" class="kpi-value">0</strong>
+        <span id="kpiApprovedSub" class="kpi-sub">0 itens na conta</span>
+      </div>
+
+      <div class="kpi-card">
+        <span class="kpi-label">Itens Descartados (Qtd.)</span>
+        <strong id="kpiRejectedCount" class="kpi-value">0</strong>
+        <span id="kpiRejectedSub" class="kpi-sub">0 itens ignorados</span>
+      </div>
+
+      <div class="kpi-card kpi-highlight-green">
+        <span class="kpi-label">Valor Total Apurado (Válidos)</span>
+        <strong id="kpiApprovedTotal" class="kpi-value">R$ 0,00</strong>
+        <span id="kpiApprovedPercent" class="kpi-sub">0,0% do valor extraído</span>
+      </div>
+
+      <div class="kpi-card kpi-highlight-muted">
+        <span class="kpi-label">Valor Total Descartado</span>
+        <strong id="kpiRejectedTotal" class="kpi-value">R$ 0,00</strong>
+        <span id="kpiRejectedPercent" class="kpi-sub">Itens fora do filtro / bloqueados</span>
+      </div>
+    </section>
+
+    <!-- 4. Dashboard de Auditoria e Tabelas -->
+    <section class="card audit-card">
+      <div class="audit-toolbar">
+        <div class="tabs" role="tablist" aria-label="Visualização de auditoria">
+          <button
+            id="tabByItem"
+            class="tab-btn active"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            data-tab="items"
+          >
+            Por Item (Detalhado) <span id="badgeItemsCount" class="count-pill">0</span>
+          </button>
+          <button
+            id="tabByInvoice"
+            class="tab-btn"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            data-tab="invoices"
+          >
+            Resumo por Nota <span id="badgeInvoicesCount" class="count-pill">0</span>
+          </button>
+        </div>
+
+        <div class="audit-controls">
+          <div class="search-box">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input id="tableSearch" type="search" placeholder="Buscar descrição, NCM, CFOP ou nota..." />
+          </div>
+
+          <div id="statusFilterGroup" class="segmented">
+            <button type="button" class="seg-btn active" data-status="all">Todos</button>
+            <button type="button" class="seg-btn" data-status="approved">Aprovados</button>
+            <button type="button" class="seg-btn" data-status="rejected">Descartados</button>
+          </div>
+
+          <button id="btnResetManual" class="btn btn-ghost btn-sm hidden" type="button" title="Desfazer alterações manuais nos checkboxes">
+            Resetar Manuais (<span id="manualOverrideCount">0</span>)
+          </button>
+        </div>
+      </div>
+
+      <!-- Painel Tab 1: Por Item -->
+      <div id="panelItems" class="table-panel">
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="col-check" title="Incluir ou excluir manualmente da apuração">Incluir</th>
+                <th>Nota / Arquivo</th>
+                <th>Descrição do Produto / Serviço</th>
+                <th>NCM</th>
+                <th>CFOP</th>
+                <th class="text-right">Qtd / V. Unit</th>
+                <th class="text-right">Valor Item (R$)</th>
+                <th>Status</th>
+                <th>Regra / Motivo</th>
+              </tr>
+            </thead>
+            <tbody id="itemsTableBody">
+              <tr>
+                <td colspan="9" class="empty-state">
+                  Importe arquivos PDF acima ou clique em <strong>"Carregar Exemplo Prático (Nota Mista)"</strong> para iniciar a apuração.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Painel Tab 2: Resumo por Nota -->
+      <div id="panelInvoices" class="table-panel hidden">
+        <div class="table-responsive">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Arquivo PDF</th>
+                <th>Nº Nota</th>
+                <th class="text-center">Itens (Aprov. / Total)</th>
+                <th class="text-right">Valor Original da Nota</th>
+                <th class="text-right">Valor Aproveitado</th>
+                <th class="text-right">Valor Descartado</th>
+                <th>Validação / Status</th>
+              </tr>
+            </thead>
+            <tbody id="invoicesTableBody">
+              <tr>
+                <td colspan="7" class="empty-state">
+                  Nenhuma nota fiscal processada até o momento.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Paginação -->
+      <div id="paginationBar" class="pagination-bar hidden">
+        <div class="pagination-info" id="paginationInfo">Mostrando 0–0 de 0 registros</div>
+        <div class="pagination-actions">
+          <label class="page-size-label">
+            Por página:
+            <select id="pageSizeSelect">
+              <option value="50">50</option>
+              <option value="100" selected>100</option>
+              <option value="250">250</option>
+              <option value="all">Todos</option>
+            </select>
+          </label>
+          <button id="btnPrevPage" class="btn btn-ghost btn-sm" type="button">Anterior</button>
+          <span id="pageNumberText" class="page-num">1 / 1</span>
+          <button id="btnNextPage" class="btn btn-ghost btn-sm" type="button">Próxima</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>ApuraNF — Ferramenta client-side de apuração fiscal item a item.</span>
+      <span>Processamento local via PDF.js e SheetJS • Sem envio de dados a servidores.</span>
+    </div>
+  </footer>
+
+  <!-- Modal de Diagnóstico de Texto Extraído do PDF -->
+  <div id="debugModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="debugModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3 id="debugModalTitle">Texto Extraído do PDF</h3>
+          <p id="debugModalSubtitle" class="card-desc"></p>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button id="btnCopyDebugText" class="btn btn-secondary btn-sm" type="button">Copiar Texto</button>
+          <button id="btnCloseDebugModal" class="btn btn-ghost btn-sm" type="button">Fechar</button>
+        </div>
+      </div>
+      <pre id="debugModalContent" class="debug-pre"></pre>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
